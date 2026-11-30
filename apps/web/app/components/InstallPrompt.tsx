@@ -14,24 +14,28 @@ import { useInstallRoute } from './useInstallRoute';
 const showDelayMs = 1500;
 
 /**
- * Invites a visitor to add the app to the home screen. It appears on the calm
- * logo screen before the final reflection, every time that screen opens, and
- * stays away for the rest of the visit once dismissed.
+ * Invites a visitor to add the app to the home screen. It appears on the closing
+ * logo screen, every time that screen opens, and stays away for the rest of the
+ * visit once dismissed. `onVisibleChange` lets the screen keep its own controls
+ * clear of the card.
  */
 export function InstallPrompt({
   copy,
   allowed,
   iconSrc,
+  onVisibleChange,
 }: {
   copy: InstallCopy;
   allowed: boolean;
   iconSrc: string;
+  onVisibleChange?: (visible: boolean) => void;
 }) {
   const titleId = useId();
   const route = useInstallRoute();
   const [dismissed, setDismissed] = useState(false);
   const [armed, setArmed] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const visible = route !== 'none' && !dismissed && armed && allowed;
 
   useEffect(() => {
     if (!allowed) {
@@ -43,7 +47,11 @@ export function InstallPrompt({
     return () => window.clearTimeout(timer);
   }, [allowed]);
 
-  if (route === 'none' || dismissed || !armed || !allowed) return null;
+  useEffect(() => {
+    onVisibleChange?.(visible);
+  }, [onVisibleChange, visible]);
+
+  if (!visible) return null;
 
   const notNow = () => setDismissed(true);
 
@@ -63,16 +71,16 @@ export function InstallPrompt({
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
-      className="absolute inset-x-3 bottom-above-nav z-30 flex flex-col gap-1 rounded-2xl bg-background/95 py-3 pr-2 pl-3 shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl duration-500 animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+      className="absolute inset-x-4 bottom-above-nav z-30 flex flex-col gap-1 rounded-2xl bg-background/95 p-3 shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl duration-500 animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
     >
-      <div className="flex items-start gap-3 pr-1">
+      <div className="flex items-start gap-3">
         {/* A plain img: the icon is a fixed-size static PNG that needs no optimizing. */}
         <img src={iconSrc} alt="" width={40} height={40} className="size-10 shrink-0" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <p id={titleId} className="text-sm leading-snug font-medium">
             {copy.title}
           </p>
-          <p className="text-xs leading-snug text-muted-foreground">
+          <p className="text-xs leading-snug text-balance text-muted-foreground">
             {route === 'ios' ? (
               <>
                 {copy.iosStepsBefore}{' '}

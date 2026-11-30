@@ -141,6 +141,14 @@
   --breathing-orb-end: oklch(0.7 0.16 52);
 }
 
+/* The demo phone frame draws a camera notch at the top of its screen, so the frame
+   keeps a status-bar inset there the way a real phone's safe area does. */
+@media (min-width: 40rem) and (min-height: 44rem) {
+  :root {
+    --safe-top: 1.5rem;
+  }
+}
+
 @keyframes sentence-drift {
   0%,
   100% {
@@ -177,13 +185,25 @@
   }
 }
 
-/* Overlays on media keep clear of a notch or status bar. */
-@utility top-overlay {
-  top: calc(3rem + var(--safe-top));
+/* Overlays on media keep clear of a notch or status bar. Every screen shares one top
+   row: 2.75rem controls 1rem below the safe area, the same 1rem as the side gutter. */
+@utility top-control {
+  top: calc(1rem + var(--safe-top));
 }
 
-@utility top-control {
-  top: calc(0.75rem + var(--safe-top));
+/* Text on the top row: its first line centres on the 2.75rem controls beside it. */
+@utility top-control-text {
+  top: calc(1rem + var(--safe-top) + (2.75rem - 1lh) / 2);
+}
+
+/* Top-row text stops short of the 2.75rem control on the other side, with a 0.5rem gap. */
+@utility max-w-top-text {
+  max-width: min(16rem, calc(100% - 2rem - 2.75rem - 0.5rem));
+}
+
+/* A floating control at the bottom keeps the 1rem gutter above the home indicator. */
+@utility pb-control {
+  padding-bottom: calc(1rem + var(--safe-bottom));
 }
 
 @utility pt-overlay {
@@ -219,6 +239,22 @@
    grows when a tile's text needs more room. --gallery-rows is set per gallery. */
 @utility gallery-rows {
   grid-auto-rows: minmax(calc((100cqh - 4rem - var(--safe-bottom)) / var(--gallery-rows, 2)), auto);
+}
+
+/* While the install card floats above the navigation bar, a screen's last control
+   ends above the card: the card's offset, about 8rem of card, and a 1rem gap. */
+@utility pb-above-install {
+  padding-bottom: calc(14rem + var(--safe-bottom));
+}
+
+/* The closing logo shrinks on short screens so its choices stay in view. */
+@utility w-closing-logo {
+  width: min(16rem, 28cqh);
+}
+
+/* Side-by-side upload tiles keep their icons level when one label wraps and the other does not. */
+@utility min-h-two-lines {
+  min-height: 2lh;
 }
 
 /* Scrolling screens leave room for the navigation bar under their last line. */

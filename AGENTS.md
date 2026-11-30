@@ -51,6 +51,19 @@ remote content service. Visitor photos and the one-liner stay in the app's priva
 in IndexedDB on the web. Add no NuGet package without a decision. Preserve the untracked `.fuse/`
 directory.
 
+## Visitor flow
+
+The web demo is one linear flow, defined in `apps/web/lib/content/experience.ts`: the Nature cover,
+the Nature, Quiet Moments, and Relaxed Faces galleries, Take a Breath, the calm quote screen
+(`calm-quote`), and the closing logo screen (`calm-logo`).
+
+- Each gallery shows four bundled photos or videos. Its two upload tiles stay hidden until the
+  visitor chooses Personalize on the closing screen; the choice is saved in the browser.
+- The closing screen offers Start over, which returns to the cover, and Personalize, which opens
+  the first gallery with the upload tiles at the bottom.
+- Bundled photos come from Pexels with their attribution in the content file. Use real photos,
+  not generated images.
+
 ## Visitor visual hierarchy
 
 - Active-image screens make the image primary. Do not show a page title, progress label, persistent utility, or more than one low-prominence action over an active image.

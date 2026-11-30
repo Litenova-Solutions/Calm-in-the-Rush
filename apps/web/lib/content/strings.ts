@@ -24,6 +24,9 @@ interface VisitorCopy {
   choosePhotos: string;
   share: string;
   seeMore: string;
+  startOver: string;
+  personalize: string;
+  personalizeFailed: string;
   back: string;
   next: string;
   save: string;
@@ -89,6 +92,9 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
     choosePhotos: 'Choose photos from your device',
     share: 'Share',
     seeMore: 'See More',
+    startOver: 'Start over',
+    personalize: 'Personalize',
+    personalizeFailed: 'Your choice could not be saved in this browser.',
     back: 'Back',
     next: 'Next',
     save: 'Save',
@@ -151,6 +157,9 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
     choosePhotos: "Kies foto's van je apparaat",
     share: 'Delen',
     seeMore: 'Bekijk meer',
+    startOver: 'Opnieuw beginnen',
+    personalize: 'Personaliseren',
+    personalizeFailed: 'Je keuze kon niet in deze browser worden bewaard.',
     back: 'Terug',
     next: 'Volgende',
     save: 'Opslaan',

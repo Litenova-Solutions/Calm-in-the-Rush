@@ -40,8 +40,10 @@ import { cn } from '@/lib/utils';
 
 import {
   galleryUploadKey,
+  closingScreenId,
   imageFileAccept,
   isGalleryScreen,
+  reflectionScreenId,
   seedExperience,
   seedExperienceNl,
   type ExperienceConfig,
@@ -223,7 +225,7 @@ function ExperienceVideo({
  * eyes; odd tiles are very calm, with open eyes and a softer smile.
  */
 function RelaxedFacePlaceholder({ variant = 0 }: { variant?: number }) {
-  return <CalmFace value={variant % 2 === 0 ? 100 : 75} className="size-24 drop-shadow-sm" />;
+  return <CalmFace value={variant % 2 === 0 ? 100 : 75} className="size-12 drop-shadow-sm" />;
 }
 
 function BreathingPanel({
@@ -238,7 +240,7 @@ function BreathingPanel({
     'M 16 132 C 42 132, 48 48, 80 48 S 118 132, 160 132 S 198 48, 240 48 S 278 132, 304 132';
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center px-5 pt-overlay pb-screen text-center">
+    <div className="flex min-h-full flex-col items-center justify-center px-4 pt-overlay pb-screen text-center">
       <div className="flex max-w-72 flex-col gap-2">
         <h1
           ref={headingRef}
@@ -247,7 +249,9 @@ function BreathingPanel({
         >
           {screen.title}
         </h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">{screen.description}</p>
+        <p className="text-sm leading-relaxed text-balance text-muted-foreground">
+          {screen.description}
+        </p>
       </div>
       <div
         className="mt-10 w-full max-w-sm overflow-hidden rounded-3xl shadow-lg ring-1 shadow-primary/10 ring-primary/10"
@@ -319,7 +323,7 @@ function SoundToggle({
       aria-label={audible ? muteLabel : unmuteLabel}
       onClick={onToggle}
       className={cn(
-        'absolute top-control right-3 z-10 flex size-11 items-center justify-center rounded-full bg-background/60 text-foreground backdrop-blur-sm outline-none hover:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring/50',
+        'absolute top-control right-4 z-10 flex size-11 items-center justify-center rounded-full bg-background/60 text-foreground backdrop-blur-sm outline-none hover:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring/50',
         waiting && 'animate-sound-hint motion-reduce:animate-none',
       )}
     >
@@ -350,6 +354,9 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const [calm, setCalm] = useState<number | null>(null);
   const [savedCalm, setSavedCalm] = useState<number | null>(null);
   const [calmNote, setCalmNote] = useState<string | null>(null);
+  // Upload tiles stay hidden until the visitor chooses to personalize on the closing screen.
+  const [personalized, setPersonalized] = useState(false);
+  const [installVisible, setInstallVisible] = useState(false);
   const [screenIndex, setScreenIndex] = useState(0);
   const [showCover, setShowCover] = useState(true);
   const [uploadTarget, setUploadTarget] = useState<UploadTarget | null>(null);
@@ -370,12 +377,14 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextExperience, nextUploads, nextOneLiner, nextCalm] = await Promise.all([
-        repo.readExperience(fallbackSeed),
-        repo.readVisitorUploads(),
-        repo.readOneLiner(),
-        repo.readCalm(),
-      ]);
+      const [nextExperience, nextUploads, nextOneLiner, nextCalm, nextPersonalized] =
+        await Promise.all([
+          repo.readExperience(fallbackSeed),
+          repo.readVisitorUploads(),
+          repo.readOneLiner(),
+          repo.readCalm(),
+          repo.readPersonalized(),
+        ]);
       const localMedia = [
         ...nextExperience.screens.flatMap((screen) =>
           isGalleryScreen(screen)
@@ -398,6 +407,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       setOneLinerDraft(nextOneLiner);
       setCalm(nextCalm);
       setSavedCalm(nextCalm);
+      setPersonalized(nextPersonalized);
       setScreenIndex((current) =>
         Math.min(current, Math.max(0, nextExperience.screens.length - 1)),
       );
@@ -449,8 +459,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const hasPrevious =
     screenIndex > 0 || (screenIndex === 0 && !coverVisible && Boolean(currentCover));
   const hasNext = screenIndex < experience.screens.length - 1;
-  const isFinalOneLiner =
-    experience.oneLiner.enabled && screenIndex === experience.screens.length - 1;
+  const isReflection = experience.oneLiner.enabled && currentScreen?.id === reflectionScreenId;
 
   const activeScreen = experience.screens.find((screen) => screen.id === activeTile?.screenId);
   const activeViewTile =
@@ -556,6 +565,26 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     setActiveTile(null);
     setShowCover(false);
     setMessage('');
+  };
+
+  const startOver = () => {
+    setActiveTile(null);
+    setMessage('');
+    setScreenIndex(0);
+    setShowCover(true);
+  };
+
+  // Personalizing shows the upload tiles and opens the first gallery, where they now wait.
+  const personalize = async () => {
+    try {
+      setPersonalized(await repo.savePersonalized(true));
+      setActiveTile(null);
+      setMessage('');
+      setScreenIndex(0);
+      setShowCover(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : copy.personalizeFailed);
+    }
   };
 
   const chooseUpload = (screenId: string, tileId: string) => {
@@ -673,7 +702,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
 
   const renderGallery = (screen: GalleryScreen) => {
     const tiles = screen.tiles.filter(
-      (_, index) =>
+      (tile, index) =>
+        (personalized || tile.type !== 'upload') &&
         !(
           screenIndex === 0 &&
           screen.useFirstTileAsCover &&
@@ -683,7 +713,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     );
     return (
       <div className="relative min-h-full">
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-5 pt-overlay">
+        <div className="pointer-events-none absolute inset-x-4 top-control z-10 flex h-11 items-center justify-center">
           <h1
             ref={headingRef}
             tabIndex={-1}
@@ -752,6 +782,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
               }
               if (tile.type !== 'upload') return null;
               const isFacesScreen = screen.id === 'friendly-faces';
+              // An upload tile in the first row starts below the floating screen title.
+              const inFirstRow = tileIndex < 2;
               return (
                 <Button
                   key={tile.id}
@@ -759,26 +791,27 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                   variant="ghost"
                   className={cn(
                     'h-full w-full rounded-none border-0 bg-muted/70 p-0 whitespace-normal hover:bg-muted',
-                    isFacesScreen && 'items-start',
+                    inFirstRow && 'items-start',
                   )}
                   aria-label={tile.label}
                   onClick={() => chooseUpload(screen.id, tile.id)}
                 >
                   <span
                     className={cn(
-                      'flex max-w-44 flex-col items-center gap-2 px-4 py-6 text-center whitespace-normal',
-                      // The first row clears the floating screen title.
-                      isFacesScreen && tileIndex < 2 && 'pt-overlay-title',
+                      'flex max-w-44 flex-col items-center gap-2 px-4 py-6 text-center text-balance whitespace-normal',
+                      inFirstRow && 'pt-overlay-title',
                     )}
                   >
                     {isFacesScreen ? (
-                      <span className="mb-2">
+                      <span className="mb-1">
                         <RelaxedFacePlaceholder variant={tileIndex} />
                       </span>
                     ) : (
                       <Camera className="size-5 text-muted-foreground" aria-hidden />
                     )}
-                    <span className="text-sm leading-snug text-foreground">{tile.label}</span>
+                    <span className="min-h-two-lines text-sm leading-snug text-foreground">
+                      {tile.label}
+                    </span>
                     {tile.sentence ? (
                       <span className="text-xs leading-snug text-muted-foreground">
                         {tile.sentence}
@@ -802,14 +835,20 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   };
 
   const renderGateway = (screen: Extract<ExperienceScreen, { type: 'gateway' }>) => {
-    const showLogo = !isFinalOneLiner;
-    const isLogoGateway = screen.id === 'calm-logo';
+    const showLogo = !isReflection;
+    const isClosing = screen.id === closingScreenId;
     const logo = {
       src: activeLocale === 'nl' ? '/brand/rir-logo-large.svg' : '/brand/calm-logo-large.png',
       alt: activeLocale === 'nl' ? 'RUST in de Reuring' : 'Calm in the Rush',
     };
     return (
-      <div className="flex min-h-full flex-col items-center justify-center px-5 pt-overlay pb-screen text-center">
+      <div
+        className={cn(
+          'flex min-h-full flex-col items-center justify-center px-4 pt-overlay text-center',
+          // The closing screen keeps its choices above the install card while it shows.
+          isClosing && installVisible ? 'pb-above-install' : 'pb-screen',
+        )}
+      >
         {showLogo ? (
           <Image
             src={logo.src}
@@ -817,10 +856,10 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
             width={480}
             height={480}
             sizes="16rem"
-            className="h-auto w-64 drop-shadow-sm"
+            className={cn('h-auto drop-shadow-sm', isClosing ? 'w-closing-logo' : 'w-64')}
           />
         ) : null}
-        {isLogoGateway ? (
+        {isClosing ? (
           <h1 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
             {screen.title}
           </h1>
@@ -838,9 +877,33 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
           </h1>
         )}
         {screen.description.trim() ? (
-          <p className="mt-2 max-w-72 text-sm leading-relaxed text-muted-foreground">
+          <p
+            className={cn(
+              'max-w-72 text-sm leading-relaxed text-balance text-muted-foreground',
+              isClosing ? 'mt-6' : 'mt-2',
+            )}
+          >
             {screen.description}
           </p>
+        ) : null}
+        {isClosing ? (
+          <div className="mt-6 flex w-full max-w-72 flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full rounded-full"
+              onClick={startOver}
+            >
+              {copy.startOver}
+            </Button>
+            <Button
+              type="button"
+              className="h-11 w-full rounded-full"
+              onClick={() => void personalize()}
+            >
+              {copy.personalize}
+            </Button>
+          </div>
         ) : null}
         {screen.links.length ? (
           <div className="mt-7 flex w-full max-w-72 flex-col gap-2">
@@ -858,7 +921,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
             ))}
           </div>
         ) : null}
-        {isFinalOneLiner ? (
+        {isReflection ? (
           <>
             {screen.links.length ? <Separator className="mt-8 w-full max-w-72" /> : null}
             <div className="mt-7 w-full max-w-80">
@@ -935,8 +998,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const screenKey = !ready ? 'preparing' : coverVisible ? 'cover' : `screen-${screenIndex}`;
   // The install invitation waits for the logo screen: a calm brand moment with no
   // active media, no breathing cue and no form for the card to cover.
-  const installAllowed =
-    ready && !activeTile && currentScreen?.type === 'gateway' && !isFinalOneLiner;
+  const installAllowed = ready && !activeTile && currentScreen?.type === 'gateway' && !isReflection;
   const overMedia = coverVisible || Boolean(activeTile);
 
   return (
@@ -999,7 +1061,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
               {currentScreen.title}
             </h1>
             {currentCover.sentence ? (
-              <p className="absolute top-overlay left-5 z-10 max-w-64 animate-sentence-drift text-lg leading-relaxed font-normal text-stage-foreground/90 drop-shadow-sm motion-reduce:animate-none">
+              <p className="absolute top-control-text left-4 z-10 max-w-top-text animate-sentence-drift text-lg leading-relaxed font-normal text-stage-foreground/90 drop-shadow-sm motion-reduce:animate-none">
                 {currentCover.sentence}
               </p>
             ) : null}
@@ -1076,7 +1138,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
             aria-hidden
           />
           {activeSentence ? (
-            <p className="pointer-events-none absolute top-overlay left-5 z-10 max-w-64 animate-sentence-drift text-lg leading-relaxed font-normal text-stage-foreground/90 drop-shadow-sm motion-reduce:animate-none">
+            <p className="pointer-events-none absolute top-control-text left-4 z-10 max-w-top-text animate-sentence-drift text-lg leading-relaxed font-normal text-stage-foreground/90 drop-shadow-sm motion-reduce:animate-none">
               {activeSentence}
             </p>
           ) : null}
@@ -1094,7 +1156,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       {overMedia ? (
         <nav
           aria-label={copy.navigationLabel}
-          className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-end px-4 pt-3 pb-nav"
+          className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-end px-4 pt-3 pb-control"
         >
           <Button
             type="button"
@@ -1139,6 +1201,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       <InstallPrompt
         copy={copy.install}
         allowed={installAllowed}
+        onVisibleChange={setInstallVisible}
         iconSrc={activeLocale === 'nl' ? '/icons/nl-icon-192.png' : '/icons/icon-192.png'}
       />
       {message ? (

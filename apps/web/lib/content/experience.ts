@@ -165,6 +165,18 @@ export const visitorCalmSchema = z.object({
 });
 export type VisitorCalm = z.infer<typeof visitorCalmSchema>;
 
+/** Whether the visitor chose to personalize the galleries, which shows their upload tiles. */
+export const visitorPersonalizationSchema = z.object({
+  personalized: z.boolean(),
+});
+export type VisitorPersonalization = z.infer<typeof visitorPersonalizationSchema>;
+
+/** The gateway that asks how calm the visitor feels and what calm is for them. */
+export const reflectionScreenId = 'calm-quote';
+
+/** The last gateway: the logo, with a choice to start over or personalize the galleries. */
+export const closingScreenId = 'calm-logo';
+
 export function createExperienceId(prefix: string): string {
   return (
     globalThis.crypto?.randomUUID?.() ??
@@ -190,8 +202,90 @@ function prefilledTile(
   alt: string,
   sentence: string,
   src: string,
+  attribution?: MediaAttribution,
 ): ExperienceTile {
-  return { id, type: 'prefilled', title, alt, sentence, media: bundledImage(src) };
+  return { id, type: 'prefilled', title, alt, sentence, media: bundledImage(src), attribution };
+}
+
+function pexelsPhoto(author: string, sourceUrl: string): MediaAttribution {
+  return {
+    author,
+    licenseName: 'Pexels license',
+    licenseUrl: 'https://www.pexels.com/license/',
+    sourceUrl,
+    changes: 'Cropped to 2:3 portrait, scaled to 1024 wide, converted to WebP.',
+  };
+}
+
+/** The bundled photos are the same in every language; only the words change. */
+const photos = {
+  'quiet-plaza-reading': {
+    src: '/media/experience/quiet-plaza-reading.webp',
+    attribution: pexelsPhoto(
+      'RDNE Stock project',
+      'https://www.pexels.com/photo/man-in-blue-long-sleeves-shirt-lying-down-while-reading-book-5531393/',
+    ),
+  },
+  'quiet-rainy-window': {
+    src: '/media/experience/quiet-rainy-window.webp',
+    attribution: pexelsPhoto(
+      'Kelly Ritta',
+      'https://www.pexels.com/photo/person-behind-glass-window-drinking-coffee-4581377/',
+    ),
+  },
+  'quiet-tending-plants': {
+    src: '/media/experience/quiet-tending-plants.webp',
+    attribution: pexelsPhoto(
+      'ROCKETMANN TEAM',
+      'https://www.pexels.com/photo/woman-hand-vintage-plant-9507280/',
+    ),
+  },
+  'quiet-park-pause': {
+    src: '/media/experience/quiet-park-pause.webp',
+    attribution: pexelsPhoto(
+      'Wolf Art',
+      'https://www.pexels.com/photo/man-doing-yoga-on-green-grass-field-13173116/',
+    ),
+  },
+  'faces-hammock': {
+    src: '/media/experience/faces-hammock.webp',
+    attribution: pexelsPhoto(
+      'Kampus Production',
+      'https://www.pexels.com/photo/a-man-lying-down-on-a-hammock-7983229/',
+    ),
+  },
+  'faces-denim': {
+    src: '/media/experience/faces-denim.webp',
+    attribution: pexelsPhoto(
+      'Eyüpcan Timur',
+      'https://www.pexels.com/photo/smiling-woman-in-denim-jacket-outdoors-30674304/',
+    ),
+  },
+  'faces-joy': {
+    src: '/media/experience/faces-joy.webp',
+    attribution: pexelsPhoto(
+      'Mitchel Onwuchuruba',
+      'https://www.pexels.com/photo/joyful-portrait-of-a-smiling-teenager-outdoors-30518441/',
+    ),
+  },
+  'faces-headscarf': {
+    src: '/media/experience/faces-headscarf.webp',
+    attribution: pexelsPhoto(
+      'Onur Yumlu',
+      'https://www.pexels.com/photo/smiling-senior-woman-with-headscarf-outdoors-40427731/',
+    ),
+  },
+} as const;
+
+/** A tile showing one of the bundled photos; the photo key is also the tile ID. */
+function photoTile(
+  photo: keyof typeof photos,
+  title: string,
+  alt: string,
+  sentence: string,
+): ExperienceTile {
+  const { src, attribution } = photos[photo];
+  return prefilledTile(photo, title, alt, sentence, src, attribution);
 }
 
 function prefilledVideoTile(
@@ -233,7 +327,7 @@ export const seedExperience: ExperienceConfig = {
       title: 'Nature',
       description: 'Take a moment with the places that help you slow down.',
       useFirstTileAsCover: true,
-      repeatCoverInGallery: false,
+      repeatCoverInGallery: true,
       tiles: [
         prefilledVideoTile(
           'cover-meadow',
@@ -302,7 +396,8 @@ export const seedExperience: ExperienceConfig = {
             changes: 'Slowed to quarter speed, cropped to portrait, 8 second excerpt, muted.',
           },
         ),
-        uploadTile('nature-upload', 'Add a nature photo', 'A place that helps you pause.'),
+        uploadTile('nature-upload', 'Add a nature photo'),
+        uploadTile('nature-upload-2', 'Add another nature photo'),
       ],
     },
     {
@@ -313,50 +408,68 @@ export const seedExperience: ExperienceConfig = {
       useFirstTileAsCover: false,
       repeatCoverInGallery: false,
       tiles: [
-        prefilledTile(
-          'quiet-city-reading',
+        photoTile(
+          'quiet-plaza-reading',
           'Calm in the Rush',
-          'A person reading on a city bench while pedestrians move around them.',
+          'A man lying on a bench in a city park, reading a book held above his face.',
           'Calm in the Rush.',
-          '/media/experience/quiet-city-reading.webp',
         ),
-        prefilledTile(
-          'quiet-window-tea',
-          'A quiet cup of tea',
-          'A person holding tea by a rain-speckled window.',
+        photoTile(
+          'quiet-rainy-window',
+          'A warm cup',
+          'Someone drinking from a mug behind a rain-speckled window.',
           'A small pause can be enough.',
-          '/media/experience/quiet-window-tea.webp',
         ),
-        prefilledTile(
-          'quiet-balcony-garden',
-          'Tending herbs',
-          'A person tending herbs on an apartment balcony.',
+        photoTile(
+          'quiet-tending-plants',
+          'Tending plants',
+          'A woman misting potted plants on shelves at home.',
           'Take your time.',
-          '/media/experience/quiet-balcony-garden.webp',
         ),
-        uploadTile('quiet-upload', 'Add a quiet moment', 'Your own quiet moment.'),
+        photoTile(
+          'quiet-park-pause',
+          'A pause in the park',
+          'A man meditating on a mat in a city park, with tall buildings behind him.',
+          'Breathe where you are.',
+        ),
+        uploadTile('quiet-upload', 'Add a quiet moment'),
+        uploadTile('quiet-upload-2', 'Add another quiet moment'),
       ],
     },
     {
       id: 'friendly-faces',
       type: 'gallery',
       title: 'Relaxed Faces',
-      description: 'Add people whose relaxed presence matters to you.',
+      description: 'Happy, relaxed faces to smile back at.',
       useFirstTileAsCover: false,
       repeatCoverInGallery: false,
       tiles: [
-        uploadTile(
-          'friendly-self-upload',
-          'Add a relaxed photo of yourself',
-          'A relaxed moment of your own.',
+        photoTile(
+          'faces-hammock',
+          'Resting in a hammock',
+          'A smiling man resting in a hammock with his arm behind his head.',
+          'Rest is allowed.',
         ),
-        uploadTile(
-          'friendly-other-upload',
-          'Add a friendly or relaxed photo of someone else',
-          'Someone whose presence feels good.',
+        photoTile(
+          'faces-denim',
+          'Eyes closed, smiling',
+          'A young woman in a denim jacket smiling with her eyes closed.',
+          'Smile, and let it settle.',
         ),
-        uploadTile('friendly-third-upload', 'Add another relaxed photo'),
-        uploadTile('friendly-fourth-upload', 'Add one more relaxed photo'),
+        photoTile(
+          'faces-joy',
+          'A big laugh',
+          'A teenager laughing brightly outdoors.',
+          'Joy is contagious.',
+        ),
+        photoTile(
+          'faces-headscarf',
+          'A warm smile',
+          'A senior woman in a headscarf smiling warmly outdoors.',
+          'Kindness shows on a face.',
+        ),
+        uploadTile('friendly-self-upload', 'Add a relaxed face'),
+        uploadTile('friendly-other-upload', 'Add another relaxed face'),
       ],
     },
     {
@@ -366,17 +479,17 @@ export const seedExperience: ExperienceConfig = {
       description: 'Follow the gentle movement at your own pace.',
     },
     {
-      id: 'calm-logo',
+      id: reflectionScreenId,
       type: 'gateway',
-      title: 'Calm in the Rush',
+      title: 'Your Calm Quote',
       description: '',
       links: [],
     },
     {
-      id: 'calm-quote',
+      id: closingScreenId,
       type: 'gateway',
-      title: 'Your Calm Quote',
-      description: '',
+      title: 'Calm in the Rush',
+      description: 'Start again, or make it your own with your photos.',
       links: [],
     },
   ],
@@ -396,7 +509,7 @@ export const seedExperienceNl: ExperienceConfig = {
       title: 'Natuur',
       description: 'Neem even de tijd voor de plekken waar je tot rust komt.',
       useFirstTileAsCover: true,
-      repeatCoverInGallery: false,
+      repeatCoverInGallery: true,
       tiles: [
         prefilledVideoTile(
           'cover-meadow',
@@ -465,11 +578,8 @@ export const seedExperienceNl: ExperienceConfig = {
             changes: 'Slowed to quarter speed, cropped to portrait, 8 second excerpt, muted.',
           },
         ),
-        uploadTile(
-          'nature-upload',
-          'Voeg een natuurfoto toe',
-          'Een plek die je helpt om even stil te staan.',
-        ),
+        uploadTile('nature-upload', 'Voeg een natuurfoto toe'),
+        uploadTile('nature-upload-2', 'Voeg nog een natuurfoto toe'),
       ],
     },
     {
@@ -480,50 +590,68 @@ export const seedExperienceNl: ExperienceConfig = {
       useFirstTileAsCover: false,
       repeatCoverInGallery: false,
       tiles: [
-        prefilledTile(
-          'quiet-city-reading',
+        photoTile(
+          'quiet-plaza-reading',
           'RUST in de Reuring',
-          'Iemand die op een bankje in de stad leest terwijl voorbijgangers langslopen.',
+          'Een man die op een bankje in een stadspark ligt en een boek boven zijn gezicht leest.',
           'RUST in de Reuring.',
-          '/media/experience/quiet-city-reading.webp',
         ),
-        prefilledTile(
-          'quiet-window-tea',
-          'Een rustig kopje thee',
-          'Iemand met thee bij een raam met regendruppels.',
+        photoTile(
+          'quiet-rainy-window',
+          'Een warm kopje',
+          'Iemand die drinkt uit een mok achter een raam met regendruppels.',
           'Een kleine pauze kan genoeg zijn.',
-          '/media/experience/quiet-window-tea.webp',
         ),
-        prefilledTile(
-          'quiet-balcony-garden',
-          'Kruiden verzorgen',
-          'Iemand die kruiden verzorgt op een balkon.',
+        photoTile(
+          'quiet-tending-plants',
+          'Planten verzorgen',
+          'Een vrouw die thuis potplanten op planken besproeit.',
           'Neem je tijd.',
-          '/media/experience/quiet-balcony-garden.webp',
         ),
-        uploadTile('quiet-upload', 'Voeg een rust moment toe', 'Je eigen rust moment.'),
+        photoTile(
+          'quiet-park-pause',
+          'Een pauze in het park',
+          'Een man die mediteert op een mat in een stadspark, met hoge gebouwen achter hem.',
+          'Adem waar je bent.',
+        ),
+        uploadTile('quiet-upload', 'Voeg een rust moment toe'),
+        uploadTile('quiet-upload-2', 'Voeg nog een rust moment toe'),
       ],
     },
     {
       id: 'friendly-faces',
       type: 'gallery',
       title: 'Ontspannen Gezichten',
-      description: 'Voeg mensen toe wiens ontspannen aanwezigheid belangrijk voor je is.',
+      description: 'Blije, ontspannen gezichten om naar terug te lachen.',
       useFirstTileAsCover: false,
       repeatCoverInGallery: false,
       tiles: [
-        uploadTile(
-          'friendly-self-upload',
-          'Voeg een ontspannen foto van jezelf toe',
-          'Een ontspannen moment van jezelf.',
+        photoTile(
+          'faces-hammock',
+          'Rusten in een hangmat',
+          'Een glimlachende man die rust in een hangmat met zijn arm achter zijn hoofd.',
+          'Rust mag.',
         ),
-        uploadTile(
-          'friendly-other-upload',
-          'Voeg een vriendelijke of ontspannen foto van iemand anders toe',
-          'Iemand wiens aanwezigheid goed voelt.',
+        photoTile(
+          'faces-denim',
+          'Ogen dicht, glimlach',
+          'Een jonge vrouw in een spijkerjasje die glimlacht met haar ogen dicht.',
+          'Glimlach, en laat het landen.',
         ),
-        uploadTile('friendly-third-upload', 'Voeg nog een ontspannen foto toe'),
-        uploadTile('friendly-fourth-upload', 'Voeg een extra ontspannen foto toe'),
+        photoTile(
+          'faces-joy',
+          'Een grote lach',
+          'Een tiener die buiten stralend lacht.',
+          'Blijdschap is besmettelijk.',
+        ),
+        photoTile(
+          'faces-headscarf',
+          'Een warme glimlach',
+          'Een oudere vrouw met een hoofddoek die buiten warm glimlacht.',
+          'Vriendelijkheid zie je op een gezicht.',
+        ),
+        uploadTile('friendly-self-upload', 'Voeg een gezicht toe'),
+        uploadTile('friendly-other-upload', 'Voeg nog een gezicht toe'),
       ],
     },
     {
@@ -533,17 +661,17 @@ export const seedExperienceNl: ExperienceConfig = {
       description: 'Volg de zachte beweging in je eigen tempo.',
     },
     {
-      id: 'calm-logo',
+      id: reflectionScreenId,
       type: 'gateway',
-      title: 'RUST in de Reuring',
+      title: 'Jouw Rust Quote',
       description: '',
       links: [],
     },
     {
-      id: 'calm-quote',
+      id: closingScreenId,
       type: 'gateway',
-      title: 'Jouw Rust Quote',
-      description: '',
+      title: 'RUST in de Reuring',
+      description: "Begin opnieuw, of maak het je eigen met je foto's.",
       links: [],
     },
   ],

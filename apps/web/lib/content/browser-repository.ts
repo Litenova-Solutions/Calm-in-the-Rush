@@ -9,11 +9,13 @@ import {
   seedExperience,
   visitorCalmSchema,
   visitorOneLinerSchema,
+  visitorPersonalizationSchema,
   visitorUploadSchema,
   type ExperienceConfig,
   type ExperienceMedia,
   type ExperienceTile,
   type VisitorCalm,
+  type VisitorPersonalization,
   type VisitorUpload,
 } from './experience';
 import { repositoryStrings, resolveExperienceLocale, type ExperienceLocale } from './strings';
@@ -26,8 +28,11 @@ const DB_VERSION = 1;
 interface CalmDb extends DBSchema {
   experience: { key: string; value: ExperienceConfig };
   visitorUploads: { key: string; value: VisitorUpload };
-  /** Holds the visitor's reflection: 'current' is the one-liner, 'calm' the calm slider answer. */
-  oneLiner: { key: string; value: { value: string } | VisitorCalm };
+  /**
+   * Holds the visitor's own answers: 'current' is the one-liner, 'calm' the calm slider answer,
+   * and 'personalized' whether they chose to add their own photos.
+   */
+  oneLiner: { key: string; value: { value: string } | VisitorCalm | VisitorPersonalization };
   media: { key: string; value: Blob };
 }
 
@@ -424,6 +429,32 @@ export class BrowserExperienceRepository {
       const oneLiner = visitorOneLinerSchema.parse({ value: trimmed });
       await db.put('oneLiner', oneLiner, 'current');
       return oneLiner.value;
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Reads whether the visitor chose to personalize the galleries with their own photos. */
+  async readPersonalized(): Promise<boolean> {
+    if (!dbAvailable()) return false;
+    const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
+    try {
+      const saved = visitorPersonalizationSchema.safeParse(
+        await db.get('oneLiner', 'personalized'),
+      );
+      return saved.success && saved.data.personalized;
+    } finally {
+      db.close();
+    }
+  }
+
+  async savePersonalized(personalized: boolean): Promise<boolean> {
+    if (!dbAvailable()) throw new Error(this.copy.storageUnavailableShort);
+    const choice = visitorPersonalizationSchema.parse({ personalized });
+    const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
+    try {
+      await db.put('oneLiner', choice, 'personalized');
+      return choice.personalized;
     } finally {
       db.close();
     }
