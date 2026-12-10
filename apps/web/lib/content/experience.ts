@@ -165,6 +165,21 @@ export const visitorCalmSchema = z.object({
 });
 export type VisitorCalm = z.infer<typeof visitorCalmSchema>;
 
+/**
+ * One past response from the reflection screen: what the visitor saved during one visit to it.
+ * A visit may answer only the calm slider (`oneLiner` is empty) or only the one-liner (`calm`
+ * is null), never neither.
+ */
+export const visitorResponseSchema = z
+  .object({
+    id: z.string().min(1),
+    answeredAt: z.iso.datetime(),
+    calm: z.number().int().min(0).max(100).nullable(),
+    oneLiner: z.string().trim().max(160),
+  })
+  .refine((response) => response.calm !== null || response.oneLiner.length > 0);
+export type VisitorResponse = z.infer<typeof visitorResponseSchema>;
+
 /** Whether the visitor chose to personalize the galleries, which shows their upload tiles. */
 export const visitorPersonalizationSchema = z.object({
   personalized: z.boolean(),

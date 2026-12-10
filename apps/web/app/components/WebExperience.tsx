@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  History,
   Trash2,
   Volume2,
   VolumeX,
@@ -39,6 +40,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
 import {
+  createExperienceId,
   galleryUploadKey,
   closingScreenId,
   imageFileAccept,
@@ -51,6 +53,7 @@ import {
   type ExperienceScreen,
   type ExperienceTile,
   type GalleryScreen,
+  type VisitorResponse,
   type VisitorUpload,
 } from '@/lib/content/experience';
 import { BrowserExperienceRepository } from '@/lib/content/browser-repository';
@@ -63,8 +66,26 @@ import {
 import { CalmFace } from './CalmFace';
 import { CalmSlider } from './CalmSlider';
 import { InstallPrompt } from './InstallPrompt';
+import { PastResponses } from './PastResponses';
 
 type UploadTarget = { screenId: string; tileId: string };
+
+/** How the next screen arrives: from the side the visitor moves toward, or in place. */
+type ScreenMotion = 'forward' | 'back' | 'fade';
+
+const screenMotionClass: Record<ScreenMotion, string> = {
+  forward: 'motion-safe:animate-screen-forward',
+  back: 'motion-safe:animate-screen-back',
+  fade: 'motion-safe:animate-screen-fade',
+};
+
+/** The answers given during one visit to the reflection screen, which become one past response. */
+type ResponseDraft = { id: string; calm: number | null; oneLiner: string };
+
+/** Sets the position of an element that arrives after its earlier siblings. */
+function staggerStyle(index: number): CSSProperties {
+  return { '--stagger-index': index } as CSSProperties;
+}
 
 interface WebExperienceProps {
   repository?: BrowserExperienceRepository;
@@ -151,27 +172,30 @@ function ExperienceImage({
   alt,
   preload = false,
   sizes,
+  drift = false,
 }: {
   media: ExperienceMedia;
   source: string;
   alt: string;
   preload?: boolean;
   sizes: string;
+  /** A full-screen still drifts slowly closer and back, unless motion is reduced. */
+  drift?: boolean;
 }) {
   if (!source) return <div className="absolute inset-0 bg-muted" aria-hidden />;
-  if (media.kind === 'local') {
-    return (
+  const image =
+    media.kind === 'local' ? (
       <img
         src={source}
         alt={alt}
         loading={preload ? 'eager' : 'lazy'}
         className="absolute inset-0 size-full object-cover"
       />
+    ) : (
+      <Image src={source} alt={alt} fill preload={preload} sizes={sizes} className="object-cover" />
     );
-  }
-  return (
-    <Image src={source} alt={alt} fill preload={preload} sizes={sizes} className="object-cover" />
-  );
+  if (!drift) return image;
+  return <div className="absolute inset-0 motion-safe:animate-slow-zoom">{image}</div>;
 }
 
 function ExperienceVideo({
@@ -356,6 +380,10 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const [calmNote, setCalmNote] = useState<string | null>(null);
   // Upload tiles stay hidden until the visitor chooses to personalize on the closing screen.
   const [personalized, setPersonalized] = useState(false);
+  // Past answers from the reflection screen, newest first, and whether their panel is open.
+  const [responses, setResponses] = useState<VisitorResponse[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [screenMotion, setScreenMotion] = useState<ScreenMotion>('fade');
   const [installVisible, setInstallVisible] = useState(false);
   const [screenIndex, setScreenIndex] = useState(0);
   const [showCover, setShowCover] = useState(true);
@@ -374,16 +402,20 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const swipeStart = useRef<{ x: number; y: number; time: number } | null>(null);
+  const historyButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Each visit to the reflection screen starts a new draft; saving there writes it as one response.
+  const responseDraft = useRef<ResponseDraft | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [nextExperience, nextUploads, nextOneLiner, nextCalm, nextPersonalized] =
+      const [nextExperience, nextUploads, nextOneLiner, nextCalm, nextPersonalized, nextResponses] =
         await Promise.all([
           repo.readExperience(fallbackSeed),
           repo.readVisitorUploads(),
           repo.readOneLiner(),
           repo.readCalm(),
           repo.readPersonalized(),
+          repo.readResponses(),
         ]);
       const localMedia = [
         ...nextExperience.screens.flatMap((screen) =>
@@ -408,6 +440,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       setCalm(nextCalm);
       setSavedCalm(nextCalm);
       setPersonalized(nextPersonalized);
+      setResponses(nextResponses);
       setScreenIndex((current) =>
         Math.min(current, Math.max(0, nextExperience.screens.length - 1)),
       );
@@ -460,6 +493,13 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     screenIndex > 0 || (screenIndex === 0 && !coverVisible && Boolean(currentCover));
   const hasNext = screenIndex < experience.screens.length - 1;
   const isReflection = experience.oneLiner.enabled && currentScreen?.id === reflectionScreenId;
+
+  // Arriving on the reflection screen starts a new visit, so the next answer adds a new response.
+  useEffect(() => {
+    if (isReflection) responseDraft.current = null;
+  }, [isReflection, screenIndex]);
+
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   const activeScreen = experience.screens.find((screen) => screen.id === activeTile?.screenId);
   const activeViewTile =
@@ -552,22 +592,26 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     setActiveTile(null);
     setMessage('');
     if (direction === 'back' && screenIndex === 0 && !coverVisible && currentCover) {
+      setScreenMotion('back');
       setShowCover(true);
       return;
     }
     const target = direction === 'next' ? screenIndex + 1 : screenIndex - 1;
     if (target < 0 || target >= experience.screens.length) return;
+    setScreenMotion(direction === 'next' ? 'forward' : 'back');
     setScreenIndex(target);
     setShowCover(false);
   };
 
   const seeMore = () => {
+    setScreenMotion('forward');
     setActiveTile(null);
     setShowCover(false);
     setMessage('');
   };
 
   const startOver = () => {
+    setScreenMotion('fade');
     setActiveTile(null);
     setMessage('');
     setScreenIndex(0);
@@ -578,6 +622,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const personalize = async () => {
     try {
       setPersonalized(await repo.savePersonalized(true));
+      setScreenMotion('fade');
       setActiveTile(null);
       setMessage('');
       setScreenIndex(0);
@@ -621,7 +666,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const endSwipe = (event: ReactPointerEvent<HTMLElement>) => {
     const start = swipeStart.current;
     swipeStart.current = null;
-    if (!start || removalTarget) return;
+    if (!start || removalTarget || historyOpen) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.abs(dx) < swipeMinDistance || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -674,12 +719,28 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     }
   };
 
+  /** Adds this visit's answers to its past response, creating the response on the first answer. */
+  const recordResponse = async (answer: Partial<Omit<ResponseDraft, 'id'>>) => {
+    const draft: ResponseDraft = {
+      ...(responseDraft.current ?? {
+        id: createExperienceId('response'),
+        calm: null,
+        oneLiner: '',
+      }),
+      ...answer,
+    };
+    responseDraft.current = draft;
+    await repo.saveResponse(draft);
+    setResponses(await repo.readResponses());
+  };
+
   const saveCalm = async (value: number) => {
     setCalm(value);
-    if (value === savedCalm) return;
+    if (value === savedCalm && responseDraft.current?.calm === value) return;
     try {
-      const saved = await repo.saveCalm(value);
+      const saved = value === savedCalm ? value : await repo.saveCalm(value);
       setSavedCalm(saved);
+      await recordResponse({ calm: saved });
       setCalmNote(copy.calm.saved);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : copy.calm.failed);
@@ -692,6 +753,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       const saved = await repo.saveOneLiner(value);
       setOneLiner(saved);
       setOneLinerDraft(saved);
+      await recordResponse({ oneLiner: saved });
       setMessage(saved ? copy.oneLinerSaved : copy.oneLinerCleared);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : copy.oneLinerFailed);
@@ -748,15 +810,26 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                       sizes="(max-width: 480px) 50vw, 13rem"
                     />
                   );
+                // The photo fades in after the ones before it and settles from slightly closer;
+                // on hover it leans in a little, as if the visitor stepped toward it.
                 const image = (
-                  <div className="relative size-full overflow-hidden bg-muted">{visual}</div>
+                  <div className="relative size-full overflow-hidden bg-muted">
+                    <div
+                      className="absolute inset-0 motion-safe:animate-tile-in"
+                      style={staggerStyle(tileIndex)}
+                    >
+                      <div className="absolute inset-0 transition-[scale] duration-1000 ease-out motion-safe:group-hover/tile:scale-[1.03]">
+                        {visual}
+                      </div>
+                    </div>
+                  </div>
                 );
                 const openLabel = copy.openTile(tile.type === 'upload' ? tile.label : tile.title);
                 return (
                   <div key={tile.id} className="relative h-full">
                     <button
                       type="button"
-                      className="block h-full w-full text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                      className="group/tile block h-full w-full text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                       aria-label={openLabel}
                       onClick={() => setActiveTile({ screenId: screen.id, tileId: tile.id })}
                     >
@@ -790,9 +863,10 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                   type="button"
                   variant="ghost"
                   className={cn(
-                    'h-full w-full rounded-none border-0 bg-muted/70 p-0 whitespace-normal hover:bg-muted',
+                    'h-full w-full rounded-none border-0 bg-muted/70 p-0 whitespace-normal hover:bg-muted motion-safe:animate-rise-in',
                     inFirstRow && 'items-start',
                   )}
+                  style={staggerStyle(tileIndex)}
                   aria-label={tile.label}
                   onClick={() => chooseUpload(screen.id, tile.id)}
                 >
@@ -850,14 +924,24 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
         )}
       >
         {showLogo ? (
-          <Image
-            src={logo.src}
-            alt={logo.alt}
-            width={480}
-            height={480}
-            sizes="16rem"
-            className={cn('h-auto drop-shadow-sm', isClosing ? 'w-closing-logo' : 'w-64')}
-          />
+          // A warm light breathes slowly behind the logo, and the logo floats on it.
+          <div className="relative isolate motion-safe:animate-rise-in" style={staggerStyle(0)}>
+            <div
+              aria-hidden
+              className="absolute inset-[8%] -z-10 rounded-full bg-brand-sun opacity-50 blur-3xl motion-safe:animate-glow-breathe"
+            />
+            <Image
+              src={logo.src}
+              alt={logo.alt}
+              width={480}
+              height={480}
+              sizes="16rem"
+              className={cn(
+                'h-auto drop-shadow-sm motion-safe:animate-logo-float',
+                isClosing ? 'w-closing-logo' : 'w-64',
+              )}
+            />
+          </div>
         ) : null}
         {isClosing ? (
           <h1 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
@@ -867,11 +951,11 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className={
-              showLogo
-                ? 'mt-5 text-2xl font-normal tracking-tight outline-none'
-                : 'text-2xl font-normal tracking-tight outline-none'
-            }
+            className={cn(
+              'text-2xl font-normal tracking-tight outline-none motion-safe:animate-rise-in',
+              showLogo && 'mt-5',
+            )}
+            style={staggerStyle(showLogo ? 1 : 0)}
           >
             {screen.title}
           </h1>
@@ -879,15 +963,19 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
         {screen.description.trim() ? (
           <p
             className={cn(
-              'max-w-72 text-sm leading-relaxed text-balance text-muted-foreground',
+              'max-w-72 text-sm leading-relaxed text-balance text-muted-foreground motion-safe:animate-rise-in',
               isClosing ? 'mt-6' : 'mt-2',
             )}
+            style={staggerStyle(1)}
           >
             {screen.description}
           </p>
         ) : null}
         {isClosing ? (
-          <div className="mt-6 flex w-full max-w-72 flex-col gap-2">
+          <div
+            className="mt-6 flex w-full max-w-72 flex-col gap-2 motion-safe:animate-rise-in"
+            style={staggerStyle(2)}
+          >
             <Button
               type="button"
               variant="outline"
@@ -924,7 +1012,10 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
         {isReflection ? (
           <>
             {screen.links.length ? <Separator className="mt-8 w-full max-w-72" /> : null}
-            <div className="mt-7 w-full max-w-80">
+            <div
+              className="mt-7 w-full max-w-80 motion-safe:animate-rise-in"
+              style={staggerStyle(1)}
+            >
               <CalmSlider
                 value={calm}
                 question={copy.calm.question}
@@ -939,7 +1030,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
               />
             </div>
             <form
-              className="mt-7 w-full max-w-80 text-left"
+              className="mt-7 w-full max-w-80 text-left motion-safe:animate-rise-in"
+              style={staggerStyle(2)}
               onSubmit={(event) => {
                 event.preventDefault();
                 void saveOneLiner();
@@ -989,6 +1081,23 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                 </Button>
               </div>
             </form>
+            {responses.length ? (
+              <Button
+                ref={historyButtonRef}
+                type="button"
+                variant="ghost"
+                aria-haspopup="dialog"
+                className="mt-6 h-11 gap-2 rounded-full px-4 font-normal text-muted-foreground motion-safe:animate-rise-in"
+                style={staggerStyle(3)}
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History className="size-4" aria-hidden />
+                {copy.history.open}
+                <span className="text-xs text-muted-foreground/70 tabular-nums">
+                  {responses.length}
+                </span>
+              </Button>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -1029,7 +1138,11 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       />
       <div
         key={screenKey}
-        className="no-scrollbar screen-container absolute inset-0 animate-screen-in overflow-y-auto overscroll-contain motion-reduce:animate-none"
+        inert={historyOpen}
+        className={cn(
+          'no-scrollbar screen-container absolute inset-0 overflow-y-auto overscroll-contain motion-reduce:animate-screen-fade',
+          screenMotionClass[screenMotion],
+        )}
       >
         {!ready ? (
           <div className="grid size-full place-items-center p-6 text-center text-sm text-muted-foreground">
@@ -1050,6 +1163,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                 source={mediaSource(currentCover.media, localUrls)}
                 alt={currentCover.alt}
                 preload
+                drift
                 sizes="(max-width: 480px) 100vw, 27rem"
               />
             )}
@@ -1114,6 +1228,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                 source={mediaSource(activeMedia, localUrls)}
                 alt={activeAlt}
                 preload
+                drift
                 sizes="(max-width: 480px) 100vw, 27rem"
               />
             </button>
@@ -1130,6 +1245,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
               source={mediaSource(activeMedia, localUrls)}
               alt={activeAlt}
               preload
+              drift
               sizes="(max-width: 480px) 100vw, 27rem"
             />
           )}
@@ -1171,6 +1287,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       ) : currentScreen ? (
         <nav
           aria-label={copy.navigationLabel}
+          inert={historyOpen}
           className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between border-t border-border/25 bg-background/60 px-2 pt-2 pb-nav backdrop-blur-md"
         >
           <Button
@@ -1198,6 +1315,15 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
           </Button>
         </nav>
       ) : null}
+      {historyOpen && isReflection ? (
+        <PastResponses
+          responses={responses}
+          copy={copy.history}
+          levels={copy.calm.levels}
+          returnFocusRef={historyButtonRef}
+          onClose={closeHistory}
+        />
+      ) : null}
       <InstallPrompt
         copy={copy.install}
         allowed={installAllowed}
@@ -1206,7 +1332,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       />
       {message ? (
         <Alert
-          className="absolute right-4 bottom-above-nav left-4 z-30 w-auto text-center shadow-sm"
+          className="absolute right-4 bottom-above-nav left-4 z-30 w-auto text-center shadow-sm motion-safe:animate-rise-in"
           aria-live="polite"
         >
           <AlertDescription>{message}</AlertDescription>

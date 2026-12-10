@@ -115,10 +115,26 @@
   --animate-sentence-drift: sentence-drift 10s ease-in-out infinite;
   --animate-sound-hint: sound-hint 2.8s ease-in-out infinite;
   --animate-screen-in: screen-in 0.6s ease-out both;
+  /* Screens slide a short way in the direction the visitor moves; reduced motion only fades. */
+  --animate-screen-forward: screen-forward 0.7s var(--ease-calm) both;
+  --animate-screen-back: screen-back 0.7s var(--ease-calm) both;
+  --animate-screen-fade: screen-fade 0.5s ease-out both;
+  /* Siblings that arrive one after another set --stagger-index: 0, 1, 2, ... */
+  --animate-rise-in: rise-in 0.8s var(--ease-calm) calc(0.15s + var(--stagger-index, 0) * 0.12s)
+    both;
+  --animate-tile-in: tile-in 0.9s var(--ease-calm) calc(0.1s + var(--stagger-index, 0) * 0.09s) both;
+  --animate-sheet-in: sheet-in 0.6s var(--ease-calm) both;
+  --animate-note-in: screen-fade 0.4s ease-out both;
+  /* A still photo on a full screen drifts closer and back over most of a minute. */
+  --animate-slow-zoom: slow-zoom 28s ease-in-out infinite alternate;
+  --animate-glow-breathe: glow-breathe 9s ease-in-out infinite;
+  --animate-logo-float: logo-float 9s ease-in-out infinite;
   --color-brand-sun: var(--brand-sun);
   --color-sun-warm: var(--breathing-orb-end);
   /* A gentle overshoot, so the calm face springs back when it is let go. */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* A long, soft deceleration for arrivals: quick to start, slow to settle. */
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
@@ -182,6 +198,79 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes screen-forward {
+  from {
+    opacity: 0;
+    translate: 1.5rem 0;
+  }
+}
+
+@keyframes screen-back {
+  from {
+    opacity: 0;
+    translate: -1.5rem 0;
+  }
+}
+
+@keyframes screen-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 0.75rem;
+  }
+}
+
+/* A gallery tile fades in while its photo settles from slightly closer. */
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+
+@keyframes slow-zoom {
+  to {
+    scale: 1.06;
+  }
+}
+
+/* The warm light behind the closing logo swells and fades like a slow breath. */
+@keyframes glow-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    scale: 0.92;
+  }
+
+  50% {
+    opacity: 0.7;
+    scale: 1.04;
+  }
+}
+
+@keyframes logo-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -0.375rem;
   }
 }
 

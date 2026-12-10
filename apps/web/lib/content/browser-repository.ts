@@ -10,12 +10,14 @@ import {
   visitorCalmSchema,
   visitorOneLinerSchema,
   visitorPersonalizationSchema,
+  visitorResponseSchema,
   visitorUploadSchema,
   type ExperienceConfig,
   type ExperienceMedia,
   type ExperienceTile,
   type VisitorCalm,
   type VisitorPersonalization,
+  type VisitorResponse,
   type VisitorUpload,
 } from './experience';
 import { repositoryStrings, resolveExperienceLocale, type ExperienceLocale } from './strings';
@@ -23,7 +25,8 @@ import { repositoryStrings, resolveExperienceLocale, type ExperienceLocale } fro
 const DB_NAME = 'calm-in-the-rush-local-v4';
 const DB_NAME_NL = 'calm-in-the-rush-local-v4-nl';
 const LEGACY_DB_NAME = 'calm-in-the-rush-local-v3';
-const DB_VERSION = 1;
+/** Version 2 adds the `responses` store, the history of reflection-screen answers. */
+const DB_VERSION = 2;
 
 interface CalmDb extends DBSchema {
   experience: { key: string; value: ExperienceConfig };
@@ -34,6 +37,8 @@ interface CalmDb extends DBSchema {
    */
   oneLiner: { key: string; value: { value: string } | VisitorCalm | VisitorPersonalization };
   media: { key: string; value: Blob };
+  /** Past reflection-screen answers, keyed by response id. A new visit adds an entry. */
+  responses: { key: string; value: VisitorResponse };
 }
 
 export interface StorageReport {
@@ -62,6 +67,7 @@ async function openCalmDb(
         database.createObjectStore('visitorUploads');
       if (!database.objectStoreNames.contains('oneLiner')) database.createObjectStore('oneLiner');
       if (!database.objectStoreNames.contains('media')) database.createObjectStore('media');
+      if (!database.objectStoreNames.contains('responses')) database.createObjectStore('responses');
     },
   });
 }
@@ -104,6 +110,20 @@ function localMediaIds(config: ExperienceConfig, uploads: readonly VisitorUpload
   }
   for (const upload of uploads) ids.add(upload.media.blobId);
   return ids;
+}
+
+/**
+ * Asks the browser to keep this site's storage when the device runs low on space. Chrome and
+ * Edge decide without a prompt, Firefox asks the visitor once, and Safari also stops clearing
+ * it after a week without a visit. A refusal leaves storage best effort, as before.
+ */
+async function requestPersistentStorage(): Promise<void> {
+  try {
+    if (!navigator.storage?.persist || (await navigator.storage.persisted?.())) return;
+    await navigator.storage.persist();
+  } catch {
+    // Persistence improves how long the history lasts; the app works without it.
+  }
 }
 
 export class BrowserExperienceRepository {
@@ -479,6 +499,55 @@ export class BrowserExperienceRepository {
     try {
       await db.put('oneLiner', answer, 'calm');
       return answer.calm;
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Reads the visitor's past responses, newest first. Entries that no longer parse are skipped. */
+  async readResponses(): Promise<VisitorResponse[]> {
+    if (!dbAvailable()) return [];
+    const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
+    try {
+      return (await db.getAll('responses'))
+        .flatMap((entry) => {
+          const parsed = visitorResponseSchema.safeParse(entry);
+          return parsed.success ? [parsed.data] : [];
+        })
+        .sort((a, b) => b.answeredAt.localeCompare(a.answeredAt));
+    } finally {
+      db.close();
+    }
+  }
+
+  /**
+   * Writes the response for one visit to the reflection screen, or removes it when the visitor
+   * took back everything they answered in that visit. The first write asks the browser to keep
+   * this site's storage, so the history is not cleared to free space.
+   */
+  async saveResponse(input: {
+    id: string;
+    calm: number | null;
+    oneLiner: string;
+  }): Promise<VisitorResponse | null> {
+    if (!dbAvailable()) throw new Error(this.copy.storageUnavailableShort);
+    const oneLiner = input.oneLiner.trim();
+    const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
+    try {
+      if (input.calm === null && !oneLiner) {
+        await db.delete('responses', input.id);
+        return null;
+      }
+      const previous = visitorResponseSchema.safeParse(await db.get('responses', input.id));
+      const response = visitorResponseSchema.parse({
+        id: input.id,
+        answeredAt: previous.success ? previous.data.answeredAt : new Date().toISOString(),
+        calm: input.calm === null ? null : Math.round(input.calm),
+        oneLiner,
+      });
+      await db.put('responses', response, response.id);
+      void requestPersistentStorage();
+      return response;
     } finally {
       db.close();
     }

@@ -60,6 +60,20 @@ interface VisitorCopy {
   photosPartial: (saved: number, total: number) => string;
   install: InstallCopy;
   calm: CalmCopy;
+  history: HistoryCopy;
+}
+
+/** The visitor's past responses, opened from the reflection screen. */
+export interface HistoryCopy {
+  open: string;
+  title: string;
+  description: string;
+  close: string;
+  /** The answer shown for a response that saved only a one-liner. */
+  noCalm: string;
+  failed: string;
+  /** The locale for dates, such as en-GB. */
+  dateLocale: string;
 }
 
 /** The calm slider on the final reflection screen. */
@@ -127,6 +141,15 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
       saved: 'Saved in this browser',
       failed: 'Your answer could not be saved.',
     },
+    history: {
+      open: 'Your past responses',
+      title: 'Your past responses',
+      description: 'Kept only in this browser.',
+      close: 'Close',
+      noCalm: 'Your words',
+      failed: 'Your past responses could not be read.',
+      dateLocale: 'en-GB',
+    },
     pageOf: (current, total) => `Page ${current} of ${total}`,
     galleryPhotos: (title) => `${title} photos`,
     openTile: (label) => `Open ${label}`,
@@ -192,6 +215,15 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
       levels: ['Niet rustig', 'Een beetje rustig', 'Rustig', 'Heel rustig', 'Helemaal rustig'],
       saved: 'Opgeslagen in deze browser',
       failed: 'Je antwoord kon niet worden opgeslagen.',
+    },
+    history: {
+      open: 'Je eerdere antwoorden',
+      title: 'Je eerdere antwoorden',
+      description: 'Alleen bewaard in deze browser.',
+      close: 'Sluiten',
+      noCalm: 'Jouw woorden',
+      failed: 'Je eerdere antwoorden konden niet worden gelezen.',
+      dateLocale: 'nl-NL',
     },
     pageOf: (current, total) => `Pagina ${current} van ${total}`,
     galleryPhotos: (title) => `${title}-foto's`,

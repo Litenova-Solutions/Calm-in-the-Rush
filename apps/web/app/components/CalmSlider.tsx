@@ -110,7 +110,12 @@ export function CalmSlider({
           />
         </div>
       </div>
-      <p aria-hidden className="min-h-5 text-sm text-muted-foreground">
+      <p
+        // A new key replays the fade when the line switches between the level word and a note.
+        key={note ? 'note' : 'level'}
+        aria-hidden
+        className="min-h-5 text-sm text-muted-foreground motion-safe:animate-note-in"
+      >
         {note ?? (value === null ? hint : level)}
       </p>
       <p aria-live="polite" className="sr-only">
