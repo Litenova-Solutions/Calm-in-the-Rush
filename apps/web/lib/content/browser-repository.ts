@@ -6,7 +6,9 @@ import {
   galleryUploadKey,
   imageFileAccept,
   isGalleryScreen,
+  personalizedTiles,
   seedExperience,
+  visitorClearedSlotSchema,
   visitorCalmSchema,
   visitorOneLinerSchema,
   visitorPersonalizationSchema,
@@ -15,7 +17,9 @@ import {
   type ExperienceConfig,
   type ExperienceMedia,
   type ExperienceTile,
+  type GalleryScreen,
   type VisitorCalm,
+  type VisitorClearedSlot,
   type VisitorPersonalization,
   type VisitorResponse,
   type VisitorUpload,
@@ -25,8 +29,11 @@ import { repositoryStrings, resolveExperienceLocale, type ExperienceLocale } fro
 const DB_NAME = 'calm-in-the-rush-local-v4';
 const DB_NAME_NL = 'calm-in-the-rush-local-v4-nl';
 const LEGACY_DB_NAME = 'calm-in-the-rush-local-v3';
-/** Version 2 adds the `responses` store, the history of reflection-screen answers. */
-const DB_VERSION = 2;
+/**
+ * Version 2 adds the `responses` store, the history of reflection-screen answers; version 3
+ * adds `clearedSlots`, the bundled gallery photos the visitor took out while personalizing.
+ */
+const DB_VERSION = 3;
 
 interface CalmDb extends DBSchema {
   experience: { key: string; value: ExperienceConfig };
@@ -39,6 +46,8 @@ interface CalmDb extends DBSchema {
   media: { key: string; value: Blob };
   /** Past reflection-screen answers, keyed by response id. A new visit adds an entry. */
   responses: { key: string; value: VisitorResponse };
+  /** Gallery slots whose bundled photo the visitor cleared, keyed by `galleryUploadKey`. */
+  clearedSlots: { key: string; value: VisitorClearedSlot };
 }
 
 export interface StorageReport {
@@ -68,6 +77,8 @@ async function openCalmDb(
       if (!database.objectStoreNames.contains('oneLiner')) database.createObjectStore('oneLiner');
       if (!database.objectStoreNames.contains('media')) database.createObjectStore('media');
       if (!database.objectStoreNames.contains('responses')) database.createObjectStore('responses');
+      if (!database.objectStoreNames.contains('clearedSlots'))
+        database.createObjectStore('clearedSlots');
     },
   });
 }
@@ -88,16 +99,20 @@ function localMedia(
   };
 }
 
+/** The slots of every personalized gallery: each can hold a photo of the visitor's own. */
 function validUploadSlots(config: ExperienceConfig): Set<string> {
   return new Set(
     config.screens.flatMap((screen) =>
       isGalleryScreen(screen)
-        ? screen.tiles
-            .filter((tile) => tile.type === 'upload')
-            .map((tile) => galleryUploadKey(screen.id, tile.id))
+        ? personalizedTiles(screen).map((tile) => galleryUploadKey(screen.id, tile.id))
         : [],
     ),
   );
+}
+
+/** Whether a personalized gallery shows this tile as one of its slots. */
+function isSlot(screen: GalleryScreen, tileId: string): boolean {
+  return personalizedTiles(screen).some((tile) => tile.id === tileId);
 }
 
 function localMediaIds(config: ExperienceConfig, uploads: readonly VisitorUpload[]): Set<string> {
@@ -188,6 +203,9 @@ export class BrowserExperienceRepository {
           continue;
         }
         uploads.push(upload);
+      }
+      for (const key of await db.getAllKeys('clearedSlots')) {
+        if (!slots.has(key)) await db.delete('clearedSlots', key);
       }
       await db.put('experience', config, 'current');
       const retained = localMediaIds(config, uploads);
@@ -322,8 +340,7 @@ export class BrowserExperienceRepository {
     if (!screen || !isGalleryScreen(screen)) {
       throw new Error(this.copy.uploadGone);
     }
-    const tile = screen.tiles.find((candidate) => candidate.id === tileId);
-    if (!tile || tile.type !== 'upload') {
+    if (!isSlot(screen, tileId)) {
       throw new Error(this.copy.uploadGone);
     }
     const media = localMedia(file, this.copy.invalidImage);
@@ -360,18 +377,22 @@ export class BrowserExperienceRepository {
     if (!screen || !isGalleryScreen(screen)) {
       throw new Error(this.copy.uploadGone);
     }
-    const sourceTile = screen.tiles.find((candidate) => candidate.id === sourceTileId);
-    if (!sourceTile || sourceTile.type !== 'upload') {
+    if (!isSlot(screen, sourceTileId)) {
       throw new Error(this.copy.uploadGone);
     }
-    const existingUploads = await this.readVisitorUploads();
+    // Further photos fill the gallery's other empty slots in order: an upload tile with no photo,
+    // or a bundled photo's slot the visitor cleared.
     const filledTileIds = new Set(
-      existingUploads
+      (await this.readVisitorUploads())
         .filter((upload) => upload.screenId === screenId)
         .map((upload) => upload.tileId),
     );
-    const emptyUploadTiles = screen.tiles.filter(
-      (tile) => tile.type === 'upload' && tile.id !== sourceTileId && !filledTileIds.has(tile.id),
+    const clearedKeys = new Set(await this.readClearedSlots());
+    const emptyUploadTiles = personalizedTiles(screen).filter(
+      (tile) =>
+        tile.id !== sourceTileId &&
+        !filledTileIds.has(tile.id) &&
+        (tile.type === 'upload' || clearedKeys.has(galleryUploadKey(screenId, tile.id))),
     );
     const pairs: Array<{ file: File; tileId: string }> = [];
     if (files.length > 0) {
@@ -420,8 +441,16 @@ export class BrowserExperienceRepository {
     }
   }
 
-  async clearVisitorUpload(screenId: string, tileId: string): Promise<void> {
+  /**
+   * Empties one gallery slot: the visitor's photo in it is deleted, and a bundled photo there is
+   * cleared, so the slot waits empty for a new photo instead of showing the bundled one again.
+   */
+  async clearSlot(screenId: string, tileId: string): Promise<void> {
     if (!dbAvailable()) return;
+    const config = await this.readExperience();
+    const screen = config.screens.find((candidate) => candidate.id === screenId);
+    const tile =
+      screen && isGalleryScreen(screen) ? screen.tiles.find((t) => t.id === tileId) : null;
     const key = galleryUploadKey(screenId, tileId);
     const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
     try {
@@ -432,6 +461,23 @@ export class BrowserExperienceRepository {
         this.revokeObjectUrl(old.media.blobId);
       }
       await db.delete('visitorUploads', key);
+      if (tile?.type === 'prefilled') {
+        await db.put('clearedSlots', visitorClearedSlotSchema.parse({ screenId, tileId }), key);
+      }
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Reads the slots whose bundled photo the visitor cleared, as `galleryUploadKey` keys. */
+  async readClearedSlots(): Promise<string[]> {
+    if (!dbAvailable()) return [];
+    const db = await openCalmDb(this.dbName, this.copy.storageUnavailable);
+    try {
+      return (await db.getAll('clearedSlots')).flatMap((entry) => {
+        const parsed = visitorClearedSlotSchema.safeParse(entry);
+        return parsed.success ? [galleryUploadKey(parsed.data.screenId, parsed.data.tileId)] : [];
+      });
     } finally {
       db.close();
     }

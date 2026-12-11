@@ -42,9 +42,11 @@ import { cn } from '@/lib/utils';
 import {
   createExperienceId,
   galleryUploadKey,
+  galleryUploadPrompt,
   closingScreenId,
   imageFileAccept,
   isGalleryScreen,
+  personalizedTiles,
   reflectionScreenId,
   seedExperience,
   seedExperienceNl,
@@ -69,6 +71,14 @@ import { InstallPrompt } from './InstallPrompt';
 import { PastResponses } from './PastResponses';
 
 type UploadTarget = { screenId: string; tileId: string };
+
+/** What a gallery slot shows: the visitor's own photo, its bundled photo, or nothing yet. */
+type SlotContent = { media: ExperienceMedia | undefined; visitorPhoto: boolean; alt: string };
+
+/** The prompt an empty slot shows, which also names the slot while it holds a visitor's photo. */
+function slotPrompt(screen: GalleryScreen, tile: ExperienceTile): string {
+  return tile.type === 'upload' ? tile.label : galleryUploadPrompt(screen);
+}
 
 /** How the next screen arrives: from the side the visitor moves toward, or in place. */
 type ScreenMotion = 'forward' | 'back' | 'fade';
@@ -380,6 +390,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const [calmNote, setCalmNote] = useState<string | null>(null);
   // Upload tiles stay hidden until the visitor chooses to personalize on the closing screen.
   const [personalized, setPersonalized] = useState(false);
+  // Slots whose bundled photo the visitor cleared, so they wait empty for a photo of their own.
+  const [clearedSlots, setClearedSlots] = useState<ReadonlySet<string>>(() => new Set());
   // Past answers from the reflection screen, newest first, and whether their panel is open.
   const [responses, setResponses] = useState<VisitorResponse[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -389,6 +401,9 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   const [showCover, setShowCover] = useState(true);
   const [uploadTarget, setUploadTarget] = useState<UploadTarget | null>(null);
   const [removalTarget, setRemovalTarget] = useState<UploadTarget | null>(null);
+  // Whether the photo up for removal is a bundled one; it outlives the target so the
+  // confirmation keeps its wording while it closes.
+  const [removingBundled, setRemovingBundled] = useState(false);
   const [message, setMessage] = useState('');
   const [savingOneLiner, setSavingOneLiner] = useState(false);
   // soundOn is the visitor's choice; soundBlocked means the browser is holding the
@@ -408,15 +423,23 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextExperience, nextUploads, nextOneLiner, nextCalm, nextPersonalized, nextResponses] =
-        await Promise.all([
-          repo.readExperience(fallbackSeed),
-          repo.readVisitorUploads(),
-          repo.readOneLiner(),
-          repo.readCalm(),
-          repo.readPersonalized(),
-          repo.readResponses(),
-        ]);
+      const [
+        nextExperience,
+        nextUploads,
+        nextOneLiner,
+        nextCalm,
+        nextPersonalized,
+        nextResponses,
+        nextCleared,
+      ] = await Promise.all([
+        repo.readExperience(fallbackSeed),
+        repo.readVisitorUploads(),
+        repo.readOneLiner(),
+        repo.readCalm(),
+        repo.readPersonalized(),
+        repo.readResponses(),
+        repo.readClearedSlots(),
+      ]);
       const localMedia = [
         ...nextExperience.screens.flatMap((screen) =>
           isGalleryScreen(screen)
@@ -441,6 +464,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
       setSavedCalm(nextCalm);
       setPersonalized(nextPersonalized);
       setResponses(nextResponses);
+      setClearedSlots(new Set(nextCleared));
       setScreenIndex((current) =>
         Math.min(current, Math.max(0, nextExperience.screens.length - 1)),
       );
@@ -501,14 +525,28 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
 
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
+  /** What a gallery slot shows. Visitor photos and cleared slots apply only once personalized. */
+  const slotContent = (screen: GalleryScreen, tile: ExperienceTile): SlotContent => {
+    const key = galleryUploadKey(screen.id, tile.id);
+    const upload = personalized ? currentUploads.get(key) : undefined;
+    if (upload) return { media: upload.media, visitorPhoto: true, alt: upload.media.fileName };
+    if (tile.type === 'prefilled' && !(personalized && clearedSlots.has(key)))
+      return { media: tile.media, visitorPhoto: false, alt: tile.alt };
+    return { media: undefined, visitorPhoto: false, alt: '' };
+  };
+
+  /** The name of a filled slot: a bundled photo's title, or the slot's prompt for a visitor photo. */
+  const slotName = (screen: GalleryScreen, tile: ExperienceTile, slot: SlotContent): string =>
+    tile.type === 'prefilled' && !slot.visitorPhoto ? tile.title : slotPrompt(screen, tile);
+
   const activeScreen = experience.screens.find((screen) => screen.id === activeTile?.screenId);
-  const activeViewTile =
-    activeScreen && isGalleryScreen(activeScreen)
-      ? activeScreen.tiles.find((tile) => tile.id === activeTile?.tileId)
-      : undefined;
+  const activeGallery = activeScreen && isGalleryScreen(activeScreen) ? activeScreen : undefined;
+  const activeViewTile = activeGallery?.tiles.find((tile) => tile.id === activeTile?.tileId);
+  const activeSlot =
+    activeGallery && activeViewTile ? slotContent(activeGallery, activeViewTile) : undefined;
+  const activeMedia = activeSlot?.media;
   const audibleAudio = ((): string | null => {
-    if (activeViewTile?.type === 'prefilled' && activeViewTile.media.kind === 'bundled-video')
-      return activeViewTile.media.audio ?? null;
+    if (activeMedia?.kind === 'bundled-video') return activeMedia.audio ?? null;
     if (activeTile) return null;
     if (coverVisible && currentCover && currentCover.media.kind === 'bundled-video')
       return currentCover.media.audio ?? null;
@@ -571,22 +609,16 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     };
   }, [audibleAudio, soundOn]);
 
-  const activeUpload =
-    activeScreen && activeViewTile?.type === 'upload'
-      ? currentUploads.get(galleryUploadKey(activeScreen.id, activeViewTile.id))
-      : undefined;
-  const activeMedia =
-    activeViewTile?.type === 'prefilled' ? activeViewTile.media : activeUpload?.media;
   const activeTitle =
-    activeViewTile?.type === 'prefilled' ? activeViewTile.title : (activeViewTile?.label ?? '');
+    activeGallery && activeViewTile && activeSlot
+      ? slotName(activeGallery, activeViewTile, activeSlot)
+      : '';
+  // A Quiet Moments slot keeps its assigned sentence, also over a visitor's photo in that slot.
   const activeSentence =
     activeScreen?.id === 'quiet-moments' && activeViewTile?.type === 'prefilled'
       ? activeViewTile.sentence
       : '';
-  const activeAlt =
-    activeViewTile?.type === 'prefilled'
-      ? activeViewTile.alt
-      : (activeUpload?.media.fileName ?? '');
+  const activeAlt = activeSlot?.alt ?? '';
 
   const navigate = (direction: 'back' | 'next') => {
     setActiveTile(null);
@@ -711,7 +743,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
     setRemovalTarget(null);
     if (!target) return;
     try {
-      await repo.clearVisitorUpload(target.screenId, target.tileId);
+      await repo.clearSlot(target.screenId, target.tileId);
       await refresh();
       setMessage(copy.photoRemoved);
     } catch (error) {
@@ -763,14 +795,20 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
   };
 
   const renderGallery = (screen: GalleryScreen) => {
-    const tiles = screen.tiles.filter(
-      (tile, index) =>
-        (personalized || tile.type !== 'upload') &&
+    // A personalized gallery shows its slots: bundled photos and an upload tile, each of which
+    // the visitor can empty and fill with a photo of their own. Otherwise it shows the bundled
+    // photos only.
+    const shown = personalized
+      ? personalizedTiles(screen)
+      : screen.tiles.filter((tile) => tile.type !== 'upload');
+    const coverId = screen.tiles[0]?.id;
+    const tiles = shown.filter(
+      (tile) =>
         !(
           screenIndex === 0 &&
           screen.useFirstTileAsCover &&
           !screen.repeatCoverInGallery &&
-          index === 0
+          tile.id === coverId
         ),
     );
     return (
@@ -791,13 +829,9 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
             aria-label={copy.galleryPhotos(screen.title)}
           >
             {tiles.map((tile, tileIndex) => {
-              const upload =
-                tile.type === 'upload'
-                  ? currentUploads.get(galleryUploadKey(screen.id, tile.id))
-                  : undefined;
-              const media = tile.type === 'prefilled' ? tile.media : upload?.media;
+              const slot = slotContent(screen, tile);
+              const { media, alt } = slot;
               const source = media ? mediaSource(media, localUrls) : '';
-              const alt = tile.type === 'prefilled' ? tile.alt : (upload?.media.fileName ?? '');
               if (media) {
                 const visual =
                   media.kind === 'bundled-video' ? (
@@ -824,7 +858,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                     </div>
                   </div>
                 );
-                const openLabel = copy.openTile(tile.type === 'upload' ? tile.label : tile.title);
+                const name = slotName(screen, tile, slot);
+                const openLabel = copy.openTile(name);
                 return (
                   <div key={tile.id} className="relative h-full">
                     <button
@@ -835,17 +870,18 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                     >
                       {image}
                     </button>
-                    {tile.type === 'upload' ? (
+                    {personalized ? (
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={copy.removeTile(tile.label)}
+                        aria-label={copy.removeTile(name)}
                         onClick={(event) => {
                           event.stopPropagation();
+                          setRemovingBundled(!slot.visitorPhoto);
                           setRemovalTarget({ screenId: screen.id, tileId: tile.id });
                         }}
-                        className="absolute top-2 left-2 z-10 size-10 rounded-full bg-background/70 text-foreground backdrop-blur-sm hover:bg-background/90 focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="absolute right-2 bottom-2 z-10 size-10 rounded-full bg-background/70 text-foreground backdrop-blur-sm hover:bg-background/90 focus-visible:ring-3 focus-visible:ring-ring/50"
                       >
                         <Trash2 className="size-4" aria-hidden />
                       </Button>
@@ -853,7 +889,8 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                   </div>
                 );
               }
-              if (tile.type !== 'upload') return null;
+              // An empty slot: an upload tile without a photo, or a bundled photo's cleared slot.
+              const prompt = slotPrompt(screen, tile);
               const isFacesScreen = screen.id === 'friendly-faces';
               // An upload tile in the first row starts below the floating screen title.
               const inFirstRow = tileIndex < 2;
@@ -867,7 +904,7 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                     inFirstRow && 'items-start',
                   )}
                   style={staggerStyle(tileIndex)}
-                  aria-label={tile.label}
+                  aria-label={prompt}
                   onClick={() => chooseUpload(screen.id, tile.id)}
                 >
                   <span
@@ -884,9 +921,9 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
                       <Camera className="size-5 text-muted-foreground" aria-hidden />
                     )}
                     <span className="min-h-two-lines text-sm leading-snug text-foreground">
-                      {tile.label}
+                      {prompt}
                     </span>
-                    {tile.sentence ? (
+                    {tile.type === 'upload' && tile.sentence ? (
                       <span className="text-xs leading-snug text-muted-foreground">
                         {tile.sentence}
                       </span>
@@ -1216,11 +1253,11 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
           tabIndex={-1}
           className="absolute inset-0 z-10 animate-screen-in overflow-hidden bg-stage outline-none motion-reduce:animate-none"
         >
-          {activeViewTile.type === 'upload' ? (
+          {activeSlot?.visitorPhoto ? (
             <button
               type="button"
               className="absolute inset-0 block w-full cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              aria-label={copy.replaceTile(activeViewTile.label)}
+              aria-label={copy.replaceTile(activeTitle)}
               onClick={() => chooseUpload(activeScreen.id, activeViewTile.id)}
             >
               <ExperienceImage
@@ -1347,7 +1384,9 @@ export function WebExperience({ repository, locale }: WebExperienceProps) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{copy.removePhotoTitle}</DialogTitle>
-            <DialogDescription>{copy.removePhotoDescription}</DialogDescription>
+            <DialogDescription>
+              {removingBundled ? copy.removeBundledPhotoDescription : copy.removePhotoDescription}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button

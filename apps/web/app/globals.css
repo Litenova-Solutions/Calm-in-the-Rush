@@ -131,6 +131,12 @@
   --animate-logo-float: logo-float 9s ease-in-out infinite;
   --color-brand-sun: var(--brand-sun);
   --color-sun-warm: var(--breathing-orb-end);
+  /* Soft tints for the parts of the day in the calm history. Each sits beside its own icon
+     and name, so the tint only helps the eye; it never carries the meaning alone. */
+  --color-part-morning: var(--part-morning);
+  --color-part-afternoon: var(--part-afternoon);
+  --color-part-evening: var(--part-evening);
+  --color-part-night: var(--part-night);
   /* A gentle overshoot, so the calm face springs back when it is let go. */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   /* A long, soft deceleration for arrivals: quick to start, slow to settle. */
@@ -155,6 +161,10 @@
   --breathing-wave: oklch(0.57 0.1 235);
   --breathing-orb-start: oklch(0.91 0.15 92);
   --breathing-orb-end: oklch(0.7 0.16 52);
+  --part-morning: oklch(0.6 0.12 85);
+  --part-afternoon: oklch(0.6 0.15 50);
+  --part-evening: oklch(0.55 0.13 10);
+  --part-night: oklch(0.47 0.1 265);
 }
 
 /* The demo phone frame draws a camera notch at the top of its screen, so the frame

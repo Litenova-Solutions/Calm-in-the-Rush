@@ -1,3 +1,5 @@
+import type { SVGProps } from 'react';
+
 import { cn } from '@/lib/utils';
 
 /**
@@ -34,9 +36,17 @@ function mouthPath(value: number): string {
   return `M${x1} ${y.toFixed(2)}A${radius} ${radius} 0 0 ${s > 0 ? 0 : 1} ${x2} ${y.toFixed(2)}`;
 }
 
-export function CalmFace({ value, className }: { value: number; className?: string }) {
+/** Position props such as `x`, `y`, `width` and `height` place the face inside another SVG. */
+export function CalmFace({
+  value,
+  className,
+  ...placement
+}: { value: number; className?: string } & Pick<
+  SVGProps<SVGSVGElement>,
+  'x' | 'y' | 'width' | 'height'
+>) {
   return (
-    <svg viewBox="0 0 100 100" className={cn('block', className)} aria-hidden>
+    <svg viewBox="0 0 100 100" className={cn('block', className)} aria-hidden {...placement}>
       <circle cx="50" cy="50" r="48" fill="var(--brand-sun)" />
       {value >= closedEyesFrom ? (
         <path

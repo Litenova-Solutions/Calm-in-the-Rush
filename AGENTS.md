@@ -57,10 +57,16 @@ The web demo is one linear flow, defined in `apps/web/lib/content/experience.ts`
 the Nature, Quiet Moments, and Relaxed Faces galleries, Take a Breath, the calm quote screen
 (`calm-quote`), and the closing logo screen (`calm-logo`).
 
-- Each gallery shows four bundled photos or videos. Its two upload tiles stay hidden until the
-  visitor chooses Personalize on the closing screen; the choice is saved in the browser.
+- Each gallery shows four bundled photos or videos until the visitor chooses Personalize on the
+  closing screen; the choice is saved in the browser.
+- A personalized gallery shows four slots: its first three bundled photos and one upload tile.
+  The visitor can remove the photo in any slot, bundled or their own, and add their own photo to
+  any empty slot. A removed bundled photo stays removed in that browser.
 - The closing screen offers Start over, which returns to the cover, and Personalize, which opens
-  the first gallery with the upload tiles at the bottom.
+  the first gallery.
+- The past responses panel on the calm quote screen shows the average calm on each of the last
+  seven days, then every response by day, newest first, with its part of the day (morning,
+  afternoon, evening, night) and time. Picking a day on the chart scrolls to it.
 - Bundled photos come from Pexels with their attribution in the content file. Use real photos,
   not generated images.
 

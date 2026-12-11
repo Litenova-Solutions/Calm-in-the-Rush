@@ -42,6 +42,8 @@ interface VisitorCopy {
   noScreensDescription: string;
   removePhotoTitle: string;
   removePhotoDescription: string;
+  /** The removal question for a bundled photo, whose slot then waits for the visitor's own. */
+  removeBundledPhotoDescription: string;
   experienceUnreadable: string;
   photoSaved: string;
   uploadSlotsFull: string;
@@ -69,12 +71,23 @@ export interface HistoryCopy {
   title: string;
   description: string;
   close: string;
-  /** The answer shown for a response that saved only a one-liner. */
-  noCalm: string;
   failed: string;
   /** The locale for dates, such as en-GB. */
   dateLocale: string;
+  today: string;
+  yesterday: string;
+  /** Names for the four parts of the day an answer can fall in. */
+  partsOfDay: Record<PartOfDay, string>;
+  /** What the week chart shows, for screen readers. */
+  weekSummary: string;
+  /** How many answers a day holds, read out with the day on the week chart. */
+  dayAnswers: (count: number) => string;
+  /** Shows older days at the end of the list. */
+  showEarlier: string;
 }
+
+/** The part of the day an answer was given in, by the visitor's local clock. */
+export type PartOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
 
 /** The calm slider on the final reflection screen. */
 export interface CalmCopy {
@@ -125,11 +138,13 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
     removePhotoTitle: 'Remove this photo?',
     removePhotoDescription:
       'The photo is removed from this browser. The empty slot stays, so a new photo can take its place.',
+    removeBundledPhotoDescription:
+      'The photo leaves this page in this browser. The empty slot stays, so you can add your own photo in its place.',
     experienceUnreadable: 'Your local experience could not be read.',
     photoSaved: 'Your photo is saved in this browser.',
     uploadSlotsFull: 'No empty upload slots were available for those photos.',
     photosFailed: 'Your photos could not be saved.',
-    photoRemoved: 'The photo was removed from this browser.',
+    photoRemoved: 'The photo was removed.',
     photoRemoveFailed: 'The photo could not be removed.',
     oneLinerSaved: 'Your one-liner is saved in this browser.',
     oneLinerCleared: 'Your one-liner was cleared.',
@@ -146,9 +161,19 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
       title: 'Your past responses',
       description: 'Kept only in this browser.',
       close: 'Close',
-      noCalm: 'Your words',
       failed: 'Your past responses could not be read.',
       dateLocale: 'en-GB',
+      today: 'Today',
+      yesterday: 'Yesterday',
+      partsOfDay: {
+        morning: 'Morning',
+        afternoon: 'Afternoon',
+        evening: 'Evening',
+        night: 'Night',
+      },
+      weekSummary: 'Your average calm on each of the last 7 days. Pick a day to see its answers.',
+      dayAnswers: (count) => (count === 1 ? '1 answer' : `${count} answers`),
+      showEarlier: 'Show earlier',
     },
     pageOf: (current, total) => `Page ${current} of ${total}`,
     galleryPhotos: (title) => `${title} photos`,
@@ -200,11 +225,13 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
     removePhotoTitle: 'Deze foto verwijderen?',
     removePhotoDescription:
       'De foto wordt uit deze browser verwijderd. De lege plek blijft, zodat je een nieuwe foto kunt toevoegen.',
+    removeBundledPhotoDescription:
+      'De foto verdwijnt in deze browser van deze pagina. De lege plek blijft, zodat je er je eigen foto kunt plaatsen.',
     experienceUnreadable: 'Je lokale ervaring kon niet worden gelezen.',
     photoSaved: 'Je foto is opgeslagen in deze browser.',
     uploadSlotsFull: "Er zijn geen lege uploadplekken meer voor die foto's.",
     photosFailed: "Je foto's konden niet worden opgeslagen.",
-    photoRemoved: 'De foto is verwijderd uit deze browser.',
+    photoRemoved: 'De foto is verwijderd.',
     photoRemoveFailed: 'De foto kon niet worden verwijderd.',
     oneLinerSaved: 'Je oneliner is opgeslagen in deze browser.',
     oneLinerCleared: 'Je oneliner is gewist.',
@@ -221,9 +248,15 @@ export const visitorStrings: Record<ExperienceLocale, VisitorCopy> = {
       title: 'Je eerdere antwoorden',
       description: 'Alleen bewaard in deze browser.',
       close: 'Sluiten',
-      noCalm: 'Jouw woorden',
       failed: 'Je eerdere antwoorden konden niet worden gelezen.',
       dateLocale: 'nl-NL',
+      today: 'Vandaag',
+      yesterday: 'Gisteren',
+      partsOfDay: { morning: 'Ochtend', afternoon: 'Middag', evening: 'Avond', night: 'Nacht' },
+      weekSummary:
+        'Je gemiddelde rust op elk van de afgelopen 7 dagen. Kies een dag om de antwoorden te zien.',
+      dayAnswers: (count) => (count === 1 ? '1 antwoord' : `${count} antwoorden`),
+      showEarlier: 'Eerder tonen',
     },
     pageOf: (current, total) => `Pagina ${current} van ${total}`,
     galleryPhotos: (title) => `${title}-foto's`,

@@ -180,6 +180,16 @@ export const visitorResponseSchema = z
   .refine((response) => response.calm !== null || response.oneLiner.length > 0);
 export type VisitorResponse = z.infer<typeof visitorResponseSchema>;
 
+/**
+ * A gallery slot the visitor cleared while personalizing: its bundled photo no longer shows, so
+ * the slot waits empty for a photo of their own.
+ */
+export const visitorClearedSlotSchema = z.object({
+  screenId: z.string().trim().min(1),
+  tileId: z.string().trim().min(1),
+});
+export type VisitorClearedSlot = z.infer<typeof visitorClearedSlotSchema>;
+
 /** Whether the visitor chose to personalize the galleries, which shows their upload tiles. */
 export const visitorPersonalizationSchema = z.object({
   personalized: z.boolean(),
@@ -205,6 +215,26 @@ export function galleryUploadKey(screenId: string, tileId: string): string {
 
 export function isGalleryScreen(screen: ExperienceScreen): screen is GalleryScreen {
   return screen.type === 'gallery';
+}
+
+/** How many photos a personalized gallery shows, its upload slots included. */
+export const gallerySlotCount = 4;
+
+/**
+ * The tiles a personalized gallery shows: its first bundled photos, then its upload tiles, so
+ * that together they fill `gallerySlotCount` slots. Every slot can be cleared and given a photo
+ * of the visitor's own.
+ */
+export function personalizedTiles(screen: GalleryScreen): ExperienceTile[] {
+  const uploads = screen.tiles.filter((tile) => tile.type === 'upload');
+  const prefilled = screen.tiles.filter((tile) => tile.type === 'prefilled');
+  return [...prefilled.slice(0, Math.max(0, gallerySlotCount - uploads.length)), ...uploads];
+}
+
+/** The prompt an empty slot shows: the label of the gallery's first upload tile. */
+export function galleryUploadPrompt(screen: GalleryScreen): string {
+  const upload = screen.tiles.find((tile) => tile.type === 'upload');
+  return upload?.type === 'upload' ? upload.label : screen.title;
 }
 
 function bundledImage(src: string): ExperienceMedia {
@@ -412,7 +442,6 @@ export const seedExperience: ExperienceConfig = {
           },
         ),
         uploadTile('nature-upload', 'Add a nature photo'),
-        uploadTile('nature-upload-2', 'Add another nature photo'),
       ],
     },
     {
@@ -448,7 +477,6 @@ export const seedExperience: ExperienceConfig = {
           'Breathe where you are.',
         ),
         uploadTile('quiet-upload', 'Add a quiet moment'),
-        uploadTile('quiet-upload-2', 'Add another quiet moment'),
       ],
     },
     {
@@ -484,7 +512,6 @@ export const seedExperience: ExperienceConfig = {
           'Kindness shows on a face.',
         ),
         uploadTile('friendly-self-upload', 'Add a relaxed face'),
-        uploadTile('friendly-other-upload', 'Add another relaxed face'),
       ],
     },
     {
@@ -594,7 +621,6 @@ export const seedExperienceNl: ExperienceConfig = {
           },
         ),
         uploadTile('nature-upload', 'Voeg een natuurfoto toe'),
-        uploadTile('nature-upload-2', 'Voeg nog een natuurfoto toe'),
       ],
     },
     {
@@ -630,7 +656,6 @@ export const seedExperienceNl: ExperienceConfig = {
           'Adem waar je bent.',
         ),
         uploadTile('quiet-upload', 'Voeg een rust moment toe'),
-        uploadTile('quiet-upload-2', 'Voeg nog een rust moment toe'),
       ],
     },
     {
@@ -666,7 +691,6 @@ export const seedExperienceNl: ExperienceConfig = {
           'Vriendelijkheid zie je op een gezicht.',
         ),
         uploadTile('friendly-self-upload', 'Voeg een gezicht toe'),
-        uploadTile('friendly-other-upload', 'Voeg nog een gezicht toe'),
       ],
     },
     {
